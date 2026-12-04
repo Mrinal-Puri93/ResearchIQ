@@ -25,7 +25,7 @@ services:
           name: researchiq-postgres
           property: connectionString
       - key: CORS_ORIGINS
-        value: '["https://your-frontend-domain.vercel.app"]'
+        value: '["https://researchiq-six.vercel.app"]'
       - key: QDRANT_MODE
         value: server
       - key: QDRANT_URL

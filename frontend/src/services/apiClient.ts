@@ -38,8 +38,10 @@ import type {
   WorkspaceOverviewResponse,
 } from "@/types/api";
 
-const API_BASE_URL =
-  import.meta.env.VITE_API_BASE_URL?.replace(/\/$/, "") || "http://localhost:8000/api/v1";
+const DEFAULT_API_BASE_URL = import.meta.env.PROD
+  ? "https://researchiq-05md.onrender.com/api/v1"
+  : "http://localhost:8000/api/v1";
+const API_BASE_URL = import.meta.env.VITE_API_BASE_URL?.replace(/\/$/, "") || DEFAULT_API_BASE_URL;
 
 export const AUTH_TOKEN_KEY = "researchiq-auth-token";
 

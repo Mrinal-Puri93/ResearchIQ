@@ -15,15 +15,19 @@ def build_engine(database_url: str | None = None) -> Engine:
     """Create a configured SQLAlchemy Engine for PostgreSQL or SQLite."""
     url = normalize_database_url(database_url or get_settings().sqlalchemy_database_url)
     connect_args: dict[str, object] = {}
+    engine_kwargs: dict[str, object] = {"pool_pre_ping": True}
     if url.startswith("sqlite"):
         connect_args["check_same_thread"] = False
     else:
         connect_args["connect_timeout"] = 10
+        engine_kwargs["pool_recycle"] = 300
+        engine_kwargs["pool_size"] = 5
+        engine_kwargs["max_overflow"] = 5
 
     return create_engine(
         url,
-        pool_pre_ping=True,
         connect_args=connect_args,
+        **engine_kwargs,
     )
 
 

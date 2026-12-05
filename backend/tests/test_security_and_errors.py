@@ -172,16 +172,18 @@ def test_security_headers_cors_validation_errors_and_rate_limiting(
     assert health_resp.headers["X-Frame-Options"] == "SAMEORIGIN"
     assert health_resp.headers["Referrer-Policy"] == "strict-origin-when-cross-origin"
 
-    # CORS allows configured local frontend origin
-    preflight = client.options(
-        "/api/v1/papers",
-        headers={
-            "Origin": "http://localhost:5173",
-            "Access-Control-Request-Method": "GET",
-        },
-    )
-    assert preflight.status_code == 200
-    assert preflight.headers.get("access-control-allow-origin") == "http://localhost:5173"
+    # CORS allows configured local and Vercel frontend origins
+    for origin in ("http://localhost:5173", "https://researchiq-six.vercel.app"):
+        preflight = client.options(
+            "/api/v1/papers",
+            headers={
+                "Origin": origin,
+                "Access-Control-Request-Method": "GET",
+                "Access-Control-Request-Headers": "content-type",
+            },
+        )
+        assert preflight.status_code == 200
+        assert preflight.headers.get("access-control-allow-origin") == origin
 
     # Structured 422 validation error response
     bad_rag = client.post("/api/v1/rag/query", json={"query": "x"})

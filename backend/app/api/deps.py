@@ -1,3 +1,4 @@
+import secrets
 from typing import Annotated
 
 from fastapi import Depends
@@ -62,7 +63,7 @@ def get_workspace_user(
         user = User(
             email=DEFAULT_WORKSPACE_EMAIL,
             full_name="ResearchIQ Workspace",
-            hashed_password=hash_password("workspace-local-only-not-for-login"),
+            hashed_password=hash_password(secrets.token_urlsafe(32)),
             is_active=True,
         )
         db.add(user)

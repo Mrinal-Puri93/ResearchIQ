@@ -1,0 +1,35 @@
+{
+    admin off
+}
+
+# Set CADDY_SITE_ADDRESS to your public domain (e.g. researchiq.example.com) for
+# automatic Let's Encrypt HTTPS and HTTP->HTTPS redirect, or http://localhost for
+# local Windows Docker validation without public DNS.
+{$CADDY_SITE_ADDRESS:http://localhost} {
+    encode zstd gzip
+
+    request_body {
+        max_size 60MB
+    }
+
+    header {
+        Strict-Transport-Security "max-age=31536000; includeSubDomains"
+        X-Content-Type-Options "nosniff"
+        X-Frame-Options "SAMEORIGIN"
+        Referrer-Policy "strict-origin-when-cross-origin"
+        -Server
+    }
+
+    # Route through the internal Nginx container so SPA routing, asset caching,
+    # and /api/ proxying (including unbuffered SSE streaming) behave identically.
+    reverse_proxy frontend:80 {
+        flush_interval -1
+        header_up X-Real-IP {remote_host}
+        header_up X-Forwarded-Proto {scheme}
+        transport http {
+            dial_timeout 10s
+            response_header_timeout 300s
+            read_timeout 300s
+        }
+    }
+}

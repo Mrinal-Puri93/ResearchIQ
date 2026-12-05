@@ -101,21 +101,21 @@ Qdrant stores 768-dim normalized `BAAI/bge-base-en-v1.5` vectors with `{user_id,
 
 ## Installation & Quick Start
 
-### Option A: Full Stack with Docker Compose (Recommended)
+### Option A: Full Stack with Docker Compose + Caddy HTTPS (Recommended)
 
 1. Configure environment variables:
    ```bash
    cp .env.example .env
-   # Set SECRET_KEY, GEMINI_API_KEY, and database passwords in .env
+   # Set CADDY_SITE_ADDRESS, CORS_ORIGINS, SECRET_KEY, POSTGRES_PASSWORD, NEO4J_PASSWORD, and GEMINI_API_KEY in .env
+   # For local Docker testing without public DNS: CADDY_SITE_ADDRESS=http://localhost and CORS_ORIGINS=["http://localhost"]
    ```
-2. Build and start PostgreSQL, Qdrant, Neo4j, FastAPI Backend, and Nginx Frontend:
+2. Build and start Caddy, Nginx Frontend, FastAPI Backend, PostgreSQL, Qdrant, and Neo4j (only ports `80`/`443` exposed via Caddy):
    ```bash
    docker compose up -d --build
    ```
 3. Open the application:
-   - **Frontend UI**: `http://localhost:3000`
-   - **Backend Swagger UI**: `http://localhost:8000/docs`
-   - **Backend Health**: `http://localhost:8000/api/v1/health`
+   - **Web UI**: `https://<your-domain>` (or `http://localhost` for local Docker)
+   - **Backend Health**: `https://<your-domain>/api/v1/health/db` (or `http://localhost/api/v1/health/db`)
 
 ### Option B: Local Development Setup
 

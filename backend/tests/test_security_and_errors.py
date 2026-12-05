@@ -43,25 +43,62 @@ def test_file_validation_size_and_filename_sanitization() -> None:
 
 
 def test_production_security_config_validators() -> None:
+    valid_prod_kwargs = {
+        "_env_file": None,
+        "APP_ENV": "production",
+        "DEBUG": False,
+        "REQUIRE_AUTH": True,
+        "CORS_ORIGINS": '["https://researchiq.example.com"]',
+        "SECRET_KEY": "super-strong-random-production-secret-key-998877",
+        "POSTGRES_PASSWORD": "StrongPostgresPassword!2026",
+        "NEO4J_MODE": "server",
+        "NEO4J_PASSWORD": "StrongNeo4jPassword!2026",
+        "GEMINI_API_KEY": "AIzaSyValidProductionExampleKeyValue",
+    }
+
     with pytest.raises(ValueError, match="CORS_ORIGINS"):
         Settings(
+            _env_file=None,
             APP_ENV="development",
             CORS_ORIGINS='["*"]',
             SECRET_KEY="a-valid-secret-key-at-least-16-chars",
         )
 
+    with pytest.raises(ValueError, match="DEBUG"):
+        Settings(**{**valid_prod_kwargs, "DEBUG": True})
+
+    with pytest.raises(ValueError, match="REQUIRE_AUTH"):
+        Settings(**{**valid_prod_kwargs, "REQUIRE_AUTH": False})
+
     with pytest.raises(ValueError, match="SECRET_KEY"):
         Settings(
-            APP_ENV="production",
-            CORS_ORIGINS='["https://researchiq.example.com"]',
+            **{
+                **valid_prod_kwargs,
+                "SECRET_KEY": "dev-insecure-secret-key-change-before-production",
+            }
         )
 
-    prod_settings = Settings(
-        APP_ENV="production",
-        CORS_ORIGINS='["https://researchiq.example.com"]',
-        SECRET_KEY="super-strong-random-production-secret-key-998877",
-    )
+    with pytest.raises(ValueError, match="PostgreSQL password"):
+        Settings(**{**valid_prod_kwargs, "POSTGRES_PASSWORD": "researchiq_dev_password"})
+
+    with pytest.raises(ValueError, match="PostgreSQL password"):
+        Settings(
+            **{
+                **valid_prod_kwargs,
+                "DATABASE_URL": "postgresql+psycopg://researchiq:postgres@postgres:5432/researchiq",
+            }
+        )
+
+    with pytest.raises(ValueError, match="NEO4J_PASSWORD"):
+        Settings(**{**valid_prod_kwargs, "NEO4J_PASSWORD": "researchiq_neo4j_password"})
+
+    with pytest.raises(ValueError, match="GEMINI_API_KEY"):
+        Settings(**{**valid_prod_kwargs, "GEMINI_API_KEY": ""})
+
+    prod_settings = Settings(**valid_prod_kwargs)
     assert prod_settings.APP_ENV == "production"
+    assert prod_settings.DEBUG is False
+    assert prod_settings.REQUIRE_AUTH is True
 
 
 def test_unauthorized_document_access_and_require_auth_isolation(

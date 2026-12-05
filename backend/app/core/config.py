@@ -1,5 +1,6 @@
 from functools import lru_cache
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -7,6 +8,24 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 BACKEND_DIR = Path(__file__).resolve().parents[2]
 ROOT_DIR = BACKEND_DIR.parent
 DEV_DEFAULT_SECRET_KEY = "dev-insecure-secret-key-change-before-production"
+_WEAK_SECRET_MARKERS = (
+    "dev-insecure",
+    "change-me",
+    "replace-with",
+    "secret-key-docker",
+    "example",
+    "your-secret",
+)
+_WEAK_PASSWORDS = {
+    "",
+    "password",
+    "postgres",
+    "neo4j",
+    "changeme",
+    "change-me",
+    "researchiq_dev_password",
+    "researchiq_neo4j_password",
+}
 
 
 class Settings(BaseSettings):
@@ -45,7 +64,7 @@ class Settings(BaseSettings):
 
     # PostgreSQL / SQLAlchemy
     POSTGRES_USER: str = "researchiq"
-    POSTGRES_PASSWORD: str = "researchiq_dev_password"
+    POSTGRES_PASSWORD: str = ""
     POSTGRES_DB: str = "researchiq"
     POSTGRES_HOST: str = "localhost"
     POSTGRES_PORT: int = 5432
@@ -107,28 +126,96 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def validate_production_security(self) -> "Settings":
-        if "*" in self.CORS_ORIGINS:
+        if not self.CORS_ORIGINS or "*" in self.CORS_ORIGINS:
             raise ValueError(
                 "CORS_ORIGINS must list explicit origins when allow_credentials=True; "
-                "'*' is disallowed."
+                "'*' and empty lists are disallowed."
             )
-        if self.APP_ENV.lower() == "production" and (
-            self.SECRET_KEY == DEV_DEFAULT_SECRET_KEY or "change-me" in self.SECRET_KEY.lower()
-        ):
-            raise ValueError(
-                "SECRET_KEY must be replaced with a secure random value in production."
-            )
+        for origin in self.CORS_ORIGINS:
+            if not (origin.startswith("http://") or origin.startswith("https://")):
+                raise ValueError(
+                    f"CORS_ORIGINS entries must start with http:// or https:// (got {origin!r})."
+                )
+
+        if self.APP_ENV.lower() == "production":
+            if self.DEBUG:
+                raise ValueError("DEBUG must be false when APP_ENV=production.")
+            if not self.REQUIRE_AUTH:
+                raise ValueError("REQUIRE_AUTH must be true when APP_ENV=production.")
+
+            secret = self.SECRET_KEY.strip()
+            secret_lower = secret.lower()
+            if (
+                len(secret) < 32
+                or secret == DEV_DEFAULT_SECRET_KEY
+                or any(marker in secret_lower for marker in _WEAK_SECRET_MARKERS)
+            ):
+                raise ValueError(
+                    "SECRET_KEY must be a unique random string of at least "
+                    "32 characters in production."
+                )
+
+            db_url = self.sqlalchemy_database_url
+            if db_url.lower().startswith("postgresql"):
+                db_password = (
+                    (urlsplit(self.DATABASE_URL).password or "")
+                    if self.DATABASE_URL
+                    else self.POSTGRES_PASSWORD
+                ).strip()
+                if (
+                    len(db_password) < 12
+                    or db_password.lower() in _WEAK_PASSWORDS
+                    or "change-me" in db_password.lower()
+                    or "replace-with" in db_password.lower()
+                ):
+                    raise ValueError(
+                        "PostgreSQL password must be at least 12 characters and "
+                        "non-default in production."
+                    )
+
+            if self.NEO4J_MODE.lower() == "server":
+                neo4j_pw = self.NEO4J_PASSWORD.strip()
+                if (
+                    len(neo4j_pw) < 12
+                    or neo4j_pw.lower() in _WEAK_PASSWORDS
+                    or "change-me" in neo4j_pw.lower()
+                    or "replace-with" in neo4j_pw.lower()
+                ):
+                    raise ValueError(
+                        "NEO4J_PASSWORD must be at least 12 characters and "
+                        "non-default when NEO4J_MODE=server in production."
+                    )
+
+            gemini_key = self.GEMINI_API_KEY.strip()
+            if (
+                not gemini_key
+                or "change-me" in gemini_key.lower()
+                or "replace-with" in gemini_key.lower()
+                or gemini_key.lower().startswith("your-")
+            ):
+                raise ValueError("GEMINI_API_KEY must be configured in production.")
+
         return self
 
     @property
     def sqlalchemy_database_url(self) -> str:
         """Return explicit DATABASE_URL or build a PostgreSQL psycopg URL."""
         if self.DATABASE_URL:
-            return self.DATABASE_URL
+            return normalize_database_url(self.DATABASE_URL)
         return (
             f"postgresql+psycopg://{self.POSTGRES_USER}:{self.POSTGRES_PASSWORD}"
             f"@{self.POSTGRES_HOST}:{self.POSTGRES_PORT}/{self.POSTGRES_DB}"
         )
+
+
+def normalize_database_url(url: str) -> str:
+    """Normalize PostgreSQL URLs to use the installed psycopg v3 driver."""
+    stripped = url.strip()
+    if stripped.startswith("postgres://"):
+        return "postgresql+psycopg://" + stripped[len("postgres://") :]
+    if stripped.startswith("postgresql://"):
+        return "postgresql+psycopg://" + stripped[len("postgresql://") :]
+    return stripped
 
 
 @lru_cache

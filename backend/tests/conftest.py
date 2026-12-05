@@ -41,6 +41,7 @@ def client(
     test_engine = test_db_session.get_bind()
     monkeypatch.setattr("app.db.session.get_engine", lambda: test_engine)
     monkeypatch.setattr("app.api.v1.health.get_engine", lambda: test_engine)
+    monkeypatch.setattr("app.main.get_engine", lambda: test_engine)
 
     app = create_app()
 

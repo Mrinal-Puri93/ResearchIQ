@@ -10,7 +10,11 @@ services:
     runtime: docker
     dockerfilePath: ./backend/Dockerfile
     dockerContext: ./backend
-    healthCheckPath: /api/v1/health
+    healthCheckPath: /api/v1/health/db
+    disk:
+      name: researchiq-storage
+      mountPath: /app/storage
+      sizeGB: 10
     envVars:
       - key: APP_ENV
         value: production
@@ -42,3 +46,9 @@ services:
         sync: false
       - key: GEMINI_API_KEY
         sync: false
+      - key: GEMINI_MODEL
+        value: gemini-3.8-flash
+      - key: GEMINI_FALLBACK_MODEL
+        value: gemini-3.5-flash-lite
+      - key: HF_HOME
+        value: /app/.cache/huggingface

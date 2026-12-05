@@ -56,12 +56,14 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
 
 def create_app() -> FastAPI:
     """Create and configure the FastAPI application instance."""
+    is_prod = settings.APP_ENV.lower() == "production"
     app = FastAPI(
         title=settings.APP_NAME,
         version=settings.APP_VERSION,
         description="Production-grade AI Research Paper Intelligence Platform",
-        docs_url="/docs",
-        redoc_url="/redoc",
+        docs_url=None if is_prod else "/docs",
+        redoc_url=None if is_prod else "/redoc",
+        openapi_url=None if is_prod else "/openapi.json",
         lifespan=lifespan,
     )
 
@@ -98,11 +100,11 @@ def create_app() -> FastAPI:
     app.include_router(api_router, prefix=settings.API_V1_PREFIX)
 
     @app.get("/", tags=["Root"])
-    def root() -> dict[str, str]:
+    def root() -> dict[str, str | None]:
         return {
             "name": settings.APP_NAME,
             "version": settings.APP_VERSION,
-            "docs": "/docs",
+            "docs": None if is_prod else "/docs",
             "health": f"{settings.API_V1_PREFIX}/health",
         }
 

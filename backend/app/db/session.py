@@ -5,7 +5,7 @@ from sqlalchemy import Engine, create_engine, text
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session, sessionmaker
 
-from app.core.config import get_settings
+from app.core.config import get_settings, normalize_database_url
 from app.core.logging import get_logger
 
 logger = get_logger(__name__)
@@ -13,12 +13,12 @@ logger = get_logger(__name__)
 
 def build_engine(database_url: str | None = None) -> Engine:
     """Create a configured SQLAlchemy Engine for PostgreSQL or SQLite."""
-    url = database_url or get_settings().sqlalchemy_database_url
+    url = normalize_database_url(database_url or get_settings().sqlalchemy_database_url)
     connect_args: dict[str, object] = {}
     if url.startswith("sqlite"):
         connect_args["check_same_thread"] = False
     else:
-        connect_args["connect_timeout"] = 3
+        connect_args["connect_timeout"] = 10
 
     return create_engine(
         url,

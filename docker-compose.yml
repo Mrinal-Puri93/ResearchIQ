@@ -5,12 +5,14 @@ services:
     restart: unless-stopped
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-researchiq}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-researchiq_dev_password}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set in .env}
       POSTGRES_DB: ${POSTGRES_DB:-researchiq}
-    ports:
-      - "${POSTGRES_PORT:-5432}:5432"
+    expose:
+      - "5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
+    networks:
+      - researchiq_internal
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-researchiq} -d ${POSTGRES_DB:-researchiq}"]
       interval: 5s
@@ -21,11 +23,13 @@ services:
     image: qdrant/qdrant:v1.12.5
     container_name: researchiq-qdrant
     restart: unless-stopped
-    ports:
-      - "${QDRANT_PORT:-6333}:6333"
-      - "6334:6334"
+    expose:
+      - "6333"
+      - "6334"
     volumes:
       - qdrant_data:/qdrant/storage
+    networks:
+      - researchiq_internal
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:6333/readyz || exit 1"]
       interval: 10s
@@ -37,12 +41,14 @@ services:
     container_name: researchiq-neo4j
     restart: unless-stopped
     environment:
-      NEO4J_AUTH: ${NEO4J_USER:-neo4j}/${NEO4J_PASSWORD:-researchiq_neo4j_password}
-    ports:
-      - "7474:7474"
-      - "7687:7687"
+      NEO4J_AUTH: ${NEO4J_USER:-neo4j}/${NEO4J_PASSWORD:?NEO4J_PASSWORD must be set in .env}
+    expose:
+      - "7474"
+      - "7687"
     volumes:
       - neo4j_data:/data
+    networks:
+      - researchiq_internal
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:7474 || exit 1"]
       interval: 15s
@@ -61,15 +67,15 @@ services:
       qdrant:
         condition: service_started
       neo4j:
-        condition: service_started
+        condition: service_healthy
     environment:
       APP_ENV: ${APP_ENV:-production}
       DEBUG: ${DEBUG:-false}
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
-      SECRET_KEY: ${SECRET_KEY:-replace-with-strong-32-char-secret-key-docker}
-      REQUIRE_AUTH: ${REQUIRE_AUTH:-false}
-      CORS_ORIGINS: ${CORS_ORIGINS:-["http://localhost:3000","http://localhost:5173"]}
-      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-researchiq}:${POSTGRES_PASSWORD:-researchiq_dev_password}@postgres:5432/${POSTGRES_DB:-researchiq}
+      SECRET_KEY: ${SECRET_KEY:?SECRET_KEY must be set in .env}
+      REQUIRE_AUTH: ${REQUIRE_AUTH:-true}
+      CORS_ORIGINS: ${CORS_ORIGINS:?CORS_ORIGINS must be set to explicit production origin(s)}
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-researchiq}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set in .env}@postgres:5432/${POSTGRES_DB:-researchiq}
       QDRANT_MODE: server
       QDRANT_URL: http://qdrant:6333
       QDRANT_HOST: qdrant
@@ -78,20 +84,35 @@ services:
       NEO4J_MODE: ${NEO4J_MODE:-server}
       NEO4J_URI: bolt://neo4j:7687
       NEO4J_USER: ${NEO4J_USER:-neo4j}
-      NEO4J_PASSWORD: ${NEO4J_PASSWORD:-researchiq_neo4j_password}
-      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      NEO4J_PASSWORD: ${NEO4J_PASSWORD:?NEO4J_PASSWORD must be set in .env}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:?GEMINI_API_KEY must be set in .env}
       GEMINI_MODEL: ${GEMINI_MODEL:-gemini-3.8-flash}
       GEMINI_FALLBACK_MODEL: ${GEMINI_FALLBACK_MODEL:-gemini-3.5-flash-lite}
-      GEMINI_MAX_RETRIES: ${GEMINI_MAX_RETRIES:-3}
+      GEMINI_TIMEOUT_SECONDS: ${GEMINI_TIMEOUT_SECONDS:-20.0}
+      GEMINI_MAX_RETRIES: ${GEMINI_MAX_RETRIES:-2}
       EMBEDDING_MODEL: ${EMBEDDING_MODEL:-BAAI/bge-base-en-v1.5}
       RERANKER_MODEL: ${RERANKER_MODEL:-BAAI/bge-reranker-base}
       RATE_LIMIT_ENABLED: ${RATE_LIMIT_ENABLED:-true}
       MAX_UPLOAD_SIZE_MB: ${MAX_UPLOAD_SIZE_MB:-50}
-    ports:
-      - "${BACKEND_PORT:-8000}:8000"
+    expose:
+      - "8000"
     volumes:
       - backend_storage:/app/storage
       - hf_cache:/app/.cache/huggingface
+    networks:
+      - researchiq_internal
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/v1/health/db', timeout=3)",
+        ]
+      interval: 30s
+      timeout: 5s
+      start_period: 25s
+      retries: 3
 
   frontend:
     build:
@@ -102,9 +123,50 @@ services:
     container_name: researchiq-frontend
     restart: unless-stopped
     depends_on:
-      - backend
+      backend:
+        condition: service_healthy
+    expose:
+      - "80"
+    networks:
+      - researchiq_internal
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:80/ || exit 1"]
+      interval: 30s
+      timeout: 3s
+      start_period: 10s
+      retries: 3
+
+  caddy:
+    image: caddy:2.8-alpine
+    container_name: researchiq-caddy
+    restart: unless-stopped
+    depends_on:
+      frontend:
+        condition: service_healthy
+      backend:
+        condition: service_healthy
+    environment:
+      CADDY_SITE_ADDRESS: ${CADDY_SITE_ADDRESS:-http://localhost}
     ports:
-      - "${FRONTEND_PORT:-3000}:80"
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    networks:
+      - researchiq_internal
+    healthcheck:
+      test: ["CMD-SHELL", "nc -z 127.0.0.1 80 || exit 1"]
+      interval: 15s
+      timeout: 5s
+      start_period: 10s
+      retries: 5
+
+networks:
+  researchiq_internal:
+    driver: bridge
 
 volumes:
   postgres_data:
@@ -112,3 +174,5 @@ volumes:
   neo4j_data:
   backend_storage:
   hf_cache:
+  caddy_data:
+  caddy_config:

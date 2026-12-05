@@ -6,7 +6,7 @@ from sqlalchemy import create_engine, inspect, select
 from sqlalchemy.orm import sessionmaker
 
 from alembic import command
-from app.core.config import get_settings
+from app.core.config import Settings, get_settings, normalize_database_url
 from app.models.paper import DocumentChunk, Paper, PaperSection
 from app.models.user import User
 
@@ -128,3 +128,17 @@ def test_alembic_migration_and_orm_cascades(
             assert db.scalar(select(DocumentChunk)) is None
     finally:
         engine.dispose()
+
+
+def test_database_url_normalization_to_psycopg() -> None:
+    raw_url = (
+        "postgresql://postgres.fbdvsjadseomqxadxlwx:secret@aws-0-ap-northeast-2.pooler.supabase.com:5432/postgres"
+    )
+    expected = (
+        "postgresql+psycopg://postgres.fbdvsjadseomqxadxlwx:secret@aws-0-ap-northeast-2.pooler.supabase.com:5432/postgres"
+    )
+    assert normalize_database_url(raw_url) == expected
+    assert normalize_database_url("postgres://u:p@host:5432/db") == "postgresql+psycopg://u:p@host:5432/db"
+    assert normalize_database_url(expected) == expected
+    settings = Settings(_env_file=None, DATABASE_URL=raw_url)
+    assert settings.sqlalchemy_database_url == expected
